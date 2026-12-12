@@ -1,0 +1,253 @@
+-- No. 1
+SELECT TOP 2
+    EmployeeID,
+    Name AS EmployeeName
+FROM MsEmployee
+WHERE BranchID LIKE 'BR002';
+
+-- No. 2
+SELECT
+    Name AS EmployeeName
+FROM MsEmployee
+WHERE Salary BETWEEN 10000000 AND 12000000;
+
+-- No. 3
+CREATE VIEW view_emp_branch
+AS
+SELECT
+    e.Name AS EmployeeName,
+    b.Name AS BranchName
+FROM MsEmployee e
+JOIN MsBranch b
+    ON e.BranchID = b.BranchID;
+GO
+
+SELECT *
+FROM view_emp_branch;
+
+-- No. 4
+SELECT
+    b.Name + ' ' +
+    e.Name
+FROM MsEmployee e
+JOIN MsBranch b
+ON e.BranchID = b.BranchID
+WHERE e.Name LIKE '% % %';
+
+-- No. 5
+SELECT 
+	SUBSTRING(
+		Name,
+		1,
+		CHARINDEX(' ', Name) - 1
+	) AS ProductName,
+	'Rp. ' + CAST(Price AS VARCHAR(20)) AS Price
+FROM MsProduct
+WHERE Name LIKE '%Razer%';
+
+-- No. 6
+SELECT
+	CONVERT(VARCHAR(100), e.Name) AS EmployeeName,
+	c.Name
+FROM MsEmployee e
+JOIN MsBranch b ON e.BranchID = b.BranchID
+JOIN TrSaleHeader t ON e.EmployeeID = t.EmployeeID
+JOIN MsCustomer c ON t.CustomerID = c.CustomerID
+WHERE CONVERT(VARCHAR(5), b.BranchID) LIKE 'BR001'
+ORDER BY c.Name;
+
+-- No. 7
+SELECT
+	e.Name,
+	CONVERT(VARCHAR(15), t.TransactionDate, 106) AS TransactionDate
+FROM MsEmployee e
+JOIN TrSaleHeader t ON e.EmployeeID = t.EmployeeID
+WHERE MONTH(t.TransactionDate) = 10;
+
+-- No. 8
+SELECT
+	b.Name,
+	e.Name,
+	d.Qty
+FROM MsEmployee e
+JOIN MsBranch b ON e.BranchID = b.BranchID
+JOIN TrSaleHeader t ON e.EmployeeID = t.EmployeeID
+JOIN TrSaleDetail d ON t.TransactionID = d.TransactionID
+WHERE MONTH(t.TransactionDate) BETWEEN 6 AND 10
+AND d.Qty >= 2;
+
+-- No. 9
+CREATE PROCEDURE detail_transaction
+    @TransactionID VARCHAR(5)
+AS
+BEGIN
+    SELECT
+        c.Name AS CustomerName,
+        SUM(p.Price * d.Qty) AS TotalPrice
+    FROM TrSaleHeader h
+    JOIN MsCustomer c ON h.CustomerID = c.CustomerID
+    JOIN TrSaleDetail d ON h.TransactionID = d.TransactionID
+    JOIN MsProduct p ON d.ProductID = p.ProductID
+    WHERE h.TransactionID = @TransactionID
+    GROUP BY c.Name;
+END;
+GO
+
+EXEC detail_transaction 'TR001';
+
+-- No. 10
+SELECT
+    c.Name AS CustomerName,
+    COUNT(h.TransactionID) AS TotalTransaction
+FROM MsCustomer c
+JOIN TrSaleHeader h
+    ON c.CustomerID = h.CustomerID
+GROUP BY c.Name;
+
+-- No. 11
+CREATE PROCEDURE add_product
+	@ProductID VARCHAR(3),
+	@Qty INT
+AS
+BEGIN
+	IF EXISTS(
+		SELECT 1
+		FROM MsProduct
+		WHERE ProductId = @ProductID
+	)
+	BEGIN
+		UPDATE MsProduct
+		SET Stock = Stock + @Qty
+		WHERE ProductID = @ProductID;
+	END
+	ELSE
+	BEGIN
+		PRINT 'Data not found';
+	END
+END;
+GO
+
+EXEC add_product 'P01', 12;
+
+SELECT *
+FROM MsProduct
+WHERE ProductID = 'P01';
+
+-- No. 12
+CREATE PROCEDURE search_customer_transaction
+	@CustomerID VARCHAR(5)
+AS
+BEGIN
+
+	SELECT
+		c.Name AS Name,
+		p.Name AS Name,
+		SUM(d.Qty) AS Qty
+	FROM MsCustomer c
+	JOIN TrSaleHeader h ON c.CustomerID = h.CustomerID
+	JOIN TrSaleDetail d ON h.TransactionID = d.TransactionID
+	JOIN MsProduct p ON d.ProductID = p.ProductId
+	WHERE c.CustomerId = @CustomerID
+	GROUP BY c.Name, p.Name
+	ORDER BY SUM(d.Qty) ASC;
+
+END;
+GO
+
+search_customer_transaction 'CU001'
+
+-- No. 13
+CREATE PROCEDURE check_month_sale
+	@MonthName VARCHAR(20)
+AS
+BEGIN
+	SELECT
+	TransactionID AS TransactionID,
+	EmployeeID AS EmployeeID,
+	CustomerID AS CustomerID,
+	TransactionDate AS TransactionDate
+	FROM TrSaleHeader
+	WHERE DATENAME(MONTH, TransactionDate) = 'October';
+END
+GO
+
+EXEC check_month_sale 'October';
+
+-- No. 14
+CREATE PROCEDURE find_transactionID
+	@CustomerID VARCHAR(5) = NULL,
+	@EmployeeID VARCHAR(5) = NULL
+AS
+BEGIN
+	DECLARE @SQL VARCHAR(MAX);
+
+	SET @SQL = '
+		SELECT TransactionID
+		FROM TrSaleHeader
+		WHERE 1=1
+	';
+
+	IF @CustomerID IS NOT NULL
+	BEGIN
+		SET @SQL = @SQL +
+			' AND CustomerID = ''' + @CustomerID + '''';
+	END;
+
+	IF @EmployeeID IS NOT NULL
+	BEGIN
+		SET @SQL = @SQL +
+			' AND EmployeeID = ''' + @EmployeeID + '''';
+	END;
+
+	IF NOT EXISTS
+	(
+		SELECT *
+		FROM TrSaleHeader
+		WHERE (@CustomerID IS NULL OR CustomerID = @CustomerID)
+		AND (@EmployeeID IS NULL OR EmployeeID = @EmployeeID)
+	)
+	BEGIN
+		PRINT 'Data not found';
+	END
+
+	ELSE
+	BEGIN
+		EXEC (@SQL);
+	END;
+END;
+GO
+
+EXEC find_transactionID
+    @CustomerID = 'CU001';
+
+EXEC find_transactionID
+    @EmployeeID = 'EM002';
+
+-- No. 15
+CREATE PROCEDURE find_employee
+	@TransactionID VARCHAR(5)
+AS
+BEGIN
+	IF NOT EXISTS (
+		SELECT 1
+		FROM TrSaleHeader
+		WHERE TransactionID = @TransactionID
+	)
+	BEGIN
+		PRINT 'Data not found';
+	END
+
+	ELSE
+
+	BEGIN
+		SELECT
+			e.Name AS EmployeeName
+		FROM TrSaleHeader h
+		JOIN MsEmployee e ON h.EmployeeID = e.EmployeeID
+		WHERE h.TransactionID = @TransactionID
+	END
+
+END;
+GO
+
+EXEC find_employee 'TR001';
